@@ -111,3 +111,9 @@ ctl变量把int型的bit分为了两部分：
         return c < SHUTDOWN;
  }
 ```
+execute方法体现了线程池执行任务的策略：
+
+* 如果线程数量小于corePoolSize，那么不入队，尝试起一个新线程来执行task。
+* 如果线程数量大于等于了corePoolSize，那么只要队列未满，就将task入队。
+* 如果线程数量大于等于了corePoolSize，且队列已满（上一步入队失败）。那么以maximumPoolSize作为限制，再起一个新线程。——addWorker(command, false)成功。
+* 如果线程数量大于等于了maximumPoolSize，且队列已满。那么将执行拒绝策略。——addWorker(command, false)失败。
