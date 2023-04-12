@@ -23,3 +23,5 @@ ctl变量把int型的bit分为了两部分：
 
     private static int ctlOf(int rs, int wc) { return rs | wc; }
 ```
+线程池状态的流转如下
+![image](https://user-images.githubusercontent.com/26507020/231445601-2839e9e2-7122-4a4d-a8bc-33f966a36f27.png)
