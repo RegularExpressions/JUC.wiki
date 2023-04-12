@@ -76,6 +76,7 @@ ctl变量把int型的bit分为了两部分：
             throw new NullPointerException();
         //获取ctl的值，高3bit位代表线程池状态，低29bit位表示线程池所有的线程数量
         int c = ctl.get();
+
         //workerCountOf(c)获取c的低29位值，低29bit位表示线程池所有的线程数量
         //该if分支判断线程池所有线程数量是否小于核心线程数
         if (workerCountOf(c) < corePoolSize) {
@@ -85,18 +86,28 @@ ctl变量把int型的bit分为了两部分：
             //执行到这里，说明情况发生了变化。
             c = ctl.get(); 
         }
-        if (isRunning(c) && workQueue.offer(command)) {
+        //执行到次if分支，说明线程池线程数已经大于 核心线程数
+        if (isRunning(c) && workQueue.offer(command)) { //如果线程池状态依然在运行中 && command进入阻塞队列成功（有界队列未满）
+            //执行到这，说明command已入队 且线程池状态为 在运行中
             int recheck = ctl.get();
-            if (! isRunning(recheck) && remove(command))
-                reject(command);
-            else if (workerCountOf(recheck) == 0)
-                addWorker(null, false);
+            //二次检查
+            if (!isRunning(recheck) && remove(command)) //如果此时线程池状态 变更了（变为了非运行状态），且成功将新添加的已入队的command移出队列
+                reject(command); //执行拒绝策略
+            //执行到此if分支，（线程池状态为运行 || 线程池状态为非运行但将command移出队列失败）
+            else if (workerCountOf(recheck) == 0)  //线程池的线程数为0（核心线程数允许为0，最大线程数最小为1，这种情况是存在的） 
+                addWorker(null, false); //补充一个非核心线程，保证线程池最少有一个非核心线程存在
         }
-        else if (!addWorker(command, false))
-            reject(command);
+        //执行到次if分支，说明（线程池状态为非运行 || 线程池状态为运行但command进入阻塞队列失败，说明队列已满）
+        else if (!addWorker(command, false)) // 尝试添加非核心线程去处理
+            reject(command); //执行拒绝策略
     }
 
  private static int workerCountOf(int c)  { return c & CAPACITY; } //获取c的低29位值
 
  private static final int CAPACITY   = (1 << COUNT_BITS) - 1;  //0001 1111 ... 1111 (29个1)
+
+ //状态为RUNNING，只有 RUNNING 比 SHUTDOWN 小     
+ private static boolean isRunning(int c) {
+        return c < SHUTDOWN;
+ }
 ```
