@@ -10,7 +10,7 @@ ctl变量把int型的bit分为了两部分：
   4. 0b010 -> TIDYING
   5. 0b011 -> TERMINATED
 ```java
-    private final AtomicInteger ctl = new AtomicInteger(ctlOf(RUNNING, 0));
+    private final AtomicInteger ctl = new AtomicInteger(ctlOf(RUNNING, 0)); //0b111 0000 ... 0000(29个0)
     private static final int COUNT_BITS = Integer.SIZE - 3;  //32 -3 = 29
     private static final int CAPACITY   = (1 << COUNT_BITS) - 1;  //0001 1111 ... 1111 (29个1)
 
