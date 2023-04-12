@@ -25,3 +25,44 @@ ctl变量把int型的bit分为了两部分：
 ```
 线程池状态的流转如下
 ![image](https://user-images.githubusercontent.com/26507020/231445601-2839e9e2-7122-4a4d-a8bc-33f966a36f27.png)
+
+## 构造器
+```java
+/**
+ * @param corePoolSize    核心线程数
+ * @param maximumPoolSize 最大线程数
+ * @param keepAliveTime   空闲线程等待超时时间
+ * @param unit            超时时间单位
+ * @param workQueue       阻塞任务队列
+ * @param threadFactory   线程工厂
+ * @param handler         拒绝策略
+ */
+  public ThreadPoolExecutor(int corePoolSize,
+                              int maximumPoolSize,
+                              long keepAliveTime,
+                              TimeUnit unit,
+                              BlockingQueue<Runnable> workQueue,
+                              ThreadFactory threadFactory,
+                              RejectedExecutionHandler handler) {
+        //非法参数的检测
+        if (corePoolSize < 0 ||
+            maximumPoolSize <= 0 ||
+            maximumPoolSize < corePoolSize ||
+            keepAliveTime < 0)
+            throw new IllegalArgumentException();
+        //空指针检测
+        if (workQueue == null || threadFactory == null || handler == null)
+            throw new NullPointerException();
+
+        this.acc = System.getSecurityManager() == null ?
+                null :
+                AccessController.getContext();
+        //分别给 核心线程数，最大线程数， 空闲线程等待超时时间，阻塞任务队列，线程工厂，拒绝策略 成员属性赋值
+        this.corePoolSize = corePoolSize;
+        this.maximumPoolSize = maximumPoolSize;
+        this.workQueue = workQueue;
+        this.keepAliveTime = unit.toNanos(keepAliveTime);
+        this.threadFactory = threadFactory;
+        this.handler = handler;
+    }
+```
