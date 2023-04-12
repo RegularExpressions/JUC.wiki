@@ -9,6 +9,7 @@ ctl变量把int型的bit分为了两部分：
   3. 0b001 -> STOP
   4. 0b010 -> TIDYING
   5. 0b011 -> TERMINATED
+* 低29bit位表示线程池所有的线程数量
 ```java
     private final AtomicInteger ctl = new AtomicInteger(ctlOf(RUNNING, 0)); //0b111 0000 ... 0000(29个0)
     private static final int COUNT_BITS = Integer.SIZE - 3;  //32 -3 = 29
@@ -65,4 +66,37 @@ ctl变量把int型的bit分为了两部分：
         this.threadFactory = threadFactory;
         this.handler = handler;
     }
+```
+## execute 方法解析
+持有线程池对象的方法调用execute，传入待执行的task，线程池负责异步地执行这个task
+```java
+  public void execute(Runnable command) {
+        //判空校验
+        if (command == null)
+            throw new NullPointerException();
+        //获取ctl的值，高3bit位代表线程池状态，低29bit位表示线程池所有的线程数量
+        int c = ctl.get();
+        //workerCountOf(c)获取c的低29位值，低29bit位表示线程池所有的线程数量
+        //该if分支判断线程池所有线程数量是否小于核心线程数
+        if (workerCountOf(c) < corePoolSize) {
+            //线程池线程数量小于核心线程数,则添加核心线程，并将此次提交的command交给新添加的核心线程处理
+            if (addWorker(command, true))
+                return; //如果起新线程成功了，直接返回
+            //执行到这里，说明情况发生了变化。
+            c = ctl.get(); 
+        }
+        if (isRunning(c) && workQueue.offer(command)) {
+            int recheck = ctl.get();
+            if (! isRunning(recheck) && remove(command))
+                reject(command);
+            else if (workerCountOf(recheck) == 0)
+                addWorker(null, false);
+        }
+        else if (!addWorker(command, false))
+            reject(command);
+    }
+
+ private static int workerCountOf(int c)  { return c & CAPACITY; } //获取c的低29位值
+
+ private static final int CAPACITY   = (1 << COUNT_BITS) - 1;  //0001 1111 ... 1111 (29个1)
 ```
