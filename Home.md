@@ -113,7 +113,7 @@ ctl变量把int型的bit分为了两部分：
 ```
 execute方法体现了线程池执行任务的策略：
 
-* 如果线程数量小于corePoolSize，那么不入队，尝试起一个新线程来执行task。
-* 如果线程数量大于等于了corePoolSize，那么只要队列未满，就将task入队。
-* 如果线程数量大于等于了corePoolSize，且队列已满（上一步入队失败）。那么以maximumPoolSize作为限制，再起一个新线程。——addWorker(command, false)成功。
-* 如果线程数量大于等于了maximumPoolSize，且队列已满。那么将执行拒绝策略。——addWorker(command, false)失败。
+* 如果线程数量小于corePoolSize，那么不入队，尝试创建新的核心线程来执行此时传入的task，直到线程池数量大于等于核心线程数。
+* 如果线程数量大于等于了corePoolSize，那么只要队列未满，就将task入队，入队后核心线程类似于消费者，空闲的核心线程就会去队列取任务去执行。
+* 如果线程数量大于等于了corePoolSize，且队列已满。说明任务太多，核心线程消费不过来了，那么以最大线程数maximumPoolSize作为限制，再创建一个新的非核心线程去执行此时传入的task，创建的非核心线程在执行完第一次传入的task后，同核心线程一样，空闲的非核心线程类似于消费者会去队列取任务去执行。
+* 如果线程数量大于等于了maximumPoolSize，且队列已满。说明核心线程+非核心线程加起来都处理不过来了，那么将执行拒绝策略。
