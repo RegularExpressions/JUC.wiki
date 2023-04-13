@@ -137,7 +137,7 @@ execute方法体现了线程池执行任务的策略：
             int rs = runStateOf(c); 
 
             //在创建线程前，先对线程池状态进行检查，针对下列情况就不用创建线程了
-            //1.线程池状态是STOP及以下(TIDYING,TERMINATED),这些状态都不能再接受新的task了，也就不需要创建新线程了
+            //1.线程池状态是STOP及以下(TIDYING,TERMINATED),这些状态不需要处理task了，也就不需要创建新线程了
             //2.线程池状态是SHUTDOWN，firstTask不为空，SHUTDOWN状态不能再接受新的task，不需要创建新线程
             //4.线程池状态是SHUTDOWN，firstTask为空，但阻塞队列为空，意味着不需要创建新线程，因为没有待执行的任务了
             if (rs >= SHUTDOWN &&
