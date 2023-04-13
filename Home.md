@@ -302,6 +302,10 @@ addWorkerFailed方法核心逻辑是 把已创建的Worker从集合中移除，�
         do {} while (! compareAndDecrementWorkerCount(ctl.get()));
     }
 
+    private boolean compareAndDecrementWorkerCount(int expect) {
+        return ctl.compareAndSet(expect, expect - 1);
+    }
+
     final void tryTerminate() {
         for (;;) {
             int c = ctl.get();
