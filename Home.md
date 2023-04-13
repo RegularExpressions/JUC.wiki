@@ -24,6 +24,7 @@ ctl变量把int型的bit分为了两部分：
 
     private static int ctlOf(int rs, int wc) { return rs | wc; }
 ```
+以上线程池的状态值是有序的，从小到大是 RUNNING < SHUTDOWN < STOP < TIDYING < TERMINATED
 线程池状态的流转如下
 ![image](https://user-images.githubusercontent.com/26507020/231445601-2839e9e2-7122-4a4d-a8bc-33f966a36f27.png)
 
@@ -135,20 +136,43 @@ execute方法体现了线程池执行任务的策略：
             //这样就方便与事先定义好的SHUTDOWN（0b000 0000 ... 0000）等状态比较了
             int rs = runStateOf(c); 
 
-            // 
+            //在创建线程前，先对线程池状态进行检查，针对下列情况就不用创建线程了
+            //1.线程池状态是STOP及以下(TIDYING,TERMINATED),这些状态都不能再接受新的task了，也就不需要创建新线程了
+            //2.线程池状态是SHUTDOWN，firstTask不为空，SHUTDOWN状态不能再接受新的task，不需要创建新线程
+            //4.线程池状态是SHUTDOWN，firstTask为空，但阻塞队列为空，意味着不需要创建新线程，因为没有待执行的任务了
             if (rs >= SHUTDOWN &&
                 ! (rs == SHUTDOWN &&
                    firstTask == null &&
                    ! workQueue.isEmpty()))
                 return false;
 
-            for (;;) {
-                int wc = workerCountOf(c);
+            // 过了上面的if分支校验，只有下列两种情况
+            // 1.线程池状态是RUNNING，表示线程池依然在运行中
+            // 2.线程池状态是SHUTDOWN，firstTask为空（代表没有新添加的任务），阻塞队列不为空
+            //情况2 需要去创建新的线程去处理阻塞队列中剩余的任务
+
+           //对线程池持有线程数进行判断 
+           //&& cas ctl的值，因为ctl低29位表示线程池线程数量，在创建新线程前将ctl低29位+1
+            for (;;) {     
+                int wc = workerCountOf(c); //获取到线程池持有的线程数
+
+                //限定线程池持有的线程数不能大于最大值
+                // or 根据core的参数判断，core为true，表示此次创建的是核心线程，则限定线程池持有的线程数不能大于等于核心线程数
+                // core为false，表示此次创建的是非核心线程，则限定线程池持有的线程数不能大于等于最大线程数
                 if (wc >= CAPACITY ||
                     wc >= (core ? corePoolSize : maximumPoolSize))
-                    return false;
+                    return false; //上述条件不满足，则不创建新的线程
+                
+                //cas 将（ctl）线程池持有线程数+1
+                //cas 失败有如下可能：
+                // 注：因为ctl 高3位表示线程池状态。低29位表示线程数量，二者任意一个变化都会导致cas失败
+                // 1.线程池状态变了
+                // 2.线程池持有的数量变化了
                 if (compareAndIncrementWorkerCount(c))
-                    break retry;
+                    break retry; //如果cas 成功，说明ctl已经成功给线程数量+1，跳出外层循环
+
+                //执行到次，说明cas 失败了，则重新取出ctl，再对线程池状态进行判断，判断其是否变化
+                //如果线程池状态变化的话，继续执行外层循环，做状态校验等
                 c = ctl.get();  // Re-read ctl
                 if (runStateOf(c) != rs)
                     continue retry;
@@ -196,6 +220,11 @@ execute方法体现了线程池执行任务的策略：
         return workerStarted;
     }
 
+ private static final int CAPACITY   = (1 << COUNT_BITS) - 1; //0001 1111 ... 1111 (29个1)
+
  //将c 的低29位全部置为0，相当于只留下c的高3位
  private static int runStateOf(int c)  { return c & ~CAPACITY; }  // c & ~ 0001 1111 ... 1111 -> c & 1110 0000 ... 0000
+
+ //将c 的高3位置为0，留下c 的低29位，相当于获取线程池持有的线程数
+ private static int workerCountOf(int c)  { return c & CAPACITY; }
 ```
