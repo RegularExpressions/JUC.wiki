@@ -122,6 +122,9 @@ execute方法体现了线程池执行任务的策略：
 
 ## addWorker方法解析
 ```java
+
+ private final HashSet<Worker> workers = new HashSet<Worker>();
+
 /**
    尝试创建一个工作线程去处理任务
 
@@ -173,7 +176,7 @@ execute方法体现了线程池执行任务的策略：
 
                 //执行到次，说明cas 失败了，则重新取出ctl，再对线程池状态进行判断，判断其是否变化
                 //如果线程池状态变化的话，继续执行外层循环，做状态校验等
-                //如果是线程池数量变化的话，可能是别的线程调用导致线程池数量变化了，此时会继续内层循环，循环cas，直到ctl成功+1
+   //如果是线程池数量变化的话，可能是别的线程调用导致线程池数量变化了，此时会继续内层循环，循环cas，直到ctl成功+1
                 c = ctl.get();  // Re-read ctl
                 if (runStateOf(c) != rs)
                     continue retry;
@@ -181,35 +184,48 @@ execute方法体现了线程池执行任务的策略：
             }
         }
 
+        //执行到这，说明通过了线程池的状态校验 && 通过了线程数量校验 && ctl线程数量成功+1
+        //后面的逻辑就开始创建工作线程了
         boolean workerStarted = false;
         boolean workerAdded = false;
         Worker w = null;
         try {
+           //创建工作线程，new Work的详细逻辑 看 **Worker的构造函数**
             w = new Worker(firstTask);
+            //取出new Worker时创建的线程对象
             final Thread t = w.thread;
             if (t != null) {
                 final ReentrantLock mainLock = this.mainLock;
+                //上锁，保证后续代码的线程安全
                 mainLock.lock();
                 try {
                     // Recheck while holding lock.
                     // Back out on ThreadFactory failure or if
                     // shut down before lock acquired.
+                    //上锁成功后重新获取ctl的线程池状态，做二次检查
                     int rs = runStateOf(ctl.get());
-
+                    
+                    // 1.线程池状态是RUNNING，表示线程池依然在运行中
+                    // 2.线程池状态是SHUTDOWN，firstTask为空（代表没有新添加的任务）
                     if (rs < SHUTDOWN ||
                         (rs == SHUTDOWN && firstTask == null)) {
                         if (t.isAlive()) // precheck that t is startable
                             throw new IllegalThreadStateException();
+                        //将创建的work对象添加到线程池成员workers（HashSet<Worker>）进行后续管理
                         workers.add(w);
+                      //largestPoolSize 记录当前线程池最多的时候持有的线程数
                         int s = workers.size();
                         if (s > largestPoolSize)
                             largestPoolSize = s;
                         workerAdded = true;
                     }
                 } finally {
+                    //解锁
                     mainLock.unlock();
                 }
+                //如果work对象添加到线程池成员workers成功了，则启动此线程
                 if (workerAdded) {
+                   //start后执行的就是work对象的run方法
                     t.start();
                     workerStarted = true;
                 }
@@ -220,6 +236,26 @@ execute方法体现了线程池执行任务的策略：
         }
         return workerStarted;
     }
+
+ // Worker对象，是线程池的一个内部类，继承了Runnable，所以可作Runnable传入Thread
+ // 继承了AQS，自带同步Lock
+ private final class Worker
+        extends AbstractQueuedSynchronizer
+        implements Runnable{
+/**
+   Worker的构造函数
+ * @param firstTask  execute传入的任务
+ */
+   Worker(Runnable firstTask) {
+            setState(-1); // inhibit interrupts until runWorker
+            this.firstTask = firstTask;
+            //通过线程池的threadFactory创建线程，并将当前work对象作Runnable传入
+            //这样后续线程start后执行的就是work对象的run方法
+            this.thread = getThreadFactory().newThread(this);
+   }
+}
+
+ private final ReentrantLock mainLock = new ReentrantLock();
 
  private static final int CAPACITY   = (1 << COUNT_BITS) - 1; //0001 1111 ... 1111 (29个1)
 
