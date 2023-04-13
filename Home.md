@@ -232,7 +232,8 @@ execute方法体现了线程池执行任务的策略：
             }
         } finally {
             if (! workerStarted)
-                addWorkerFailed(w);
+            //进入此if分支，此时线程池状态不是RUNNING了，是SHUTDOWN及以下
+               addWorkerFailed(w);
         }
         return workerStarted;
     }
@@ -276,3 +277,73 @@ addWorker方法的逻辑流程大致如下：
   * 检测线程池状态发生变化后，那新线程不能被启动，则需要把已创建的Worker从集合中移除，并且把ctl的线程数量部分再减1（addWorkerFailed便是处理这部分逻辑）
 
 综上所述，此函数返回true就代表新线程创建并成功启动了；返回false，就是因为当前线程池状态不对or线程池数量够了而没有创建启动新线程 
+
+## addWorkerFailed方法解析
+addWorkerFailed方法核心逻辑是 把已创建的Worker从集合中移除，并且把ctl的线程数量部分再减1
+```java 
+ private void addWorkerFailed(Worker w) {
+        final ReentrantLock mainLock = this.mainLock;
+        //上锁
+        mainLock.lock();
+        try {
+            ////如果集合存在，移除它
+            if (w != null)
+                workers.remove(w);
+            //循环cas，直到成功把ctl的线程数量-1
+            decrementWorkerCount();
+            //尝试将线程池状态置为终结（TERMINATED）
+            tryTerminate();
+        } finally {
+            mainLock.unlock();
+        }
+    }
+
+    private void decrementWorkerCount() {
+        do {} while (! compareAndDecrementWorkerCount(ctl.get()));
+    }
+
+    final void tryTerminate() {
+        for (;;) {
+            int c = ctl.get();
+            //如果线程池状态是运行中（RUNNING）
+            //or 线程池状态是TIDYING及以下（已经是TIDYING，那么不需要当前线程去帮忙了） **情况二**
+            //or 线程池状态是 SHUTDOWN且阻塞队列不为空
+            //则不需要当前线程将线程池终结
+            if (isRunning(c) ||
+                runStateAtLeast(c, TIDYING) ||
+                (runStateOf(c) == SHUTDOWN && ! workQueue.isEmpty()))
+                return;
+
+            //如果线程池中还存在未终结的线程
+            if (workerCountOf(c) != 0) { // Eligible to terminate
+                //中断一个空闲线程，中断状态会自己传播
+                **interruptIdleWorkers**(ONLY_ONE);
+                return;
+            }
+
+            final ReentrantLock mainLock = this.mainLock;
+            mainLock.lock();
+            try {
+                // 将线程池状态循环cas 置为TIDYING
+                if (ctl.compareAndSet(c, ctlOf(TIDYING, 0))) {
+                    try {
+                        terminated(); //空实现
+                    } finally {
+                        //当前线程将线程池状态变成了TIDYING，当前线程就负责转为TERMINATED（这解释了 **情况二** 遇到的TIDYING的情况）
+                        ctl.set(ctlOf(TERMINATED, 0));
+
+                        termination.signalAll();
+                    }
+                    return;
+                }
+            } finally {
+                mainLock.unlock();
+            }
+            // else retry on failed CAS
+        }
+    }
+
+    private static boolean runStateAtLeast(int c, int s) {
+        return c >= s;
+    }
+```
