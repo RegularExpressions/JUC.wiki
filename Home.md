@@ -118,3 +118,83 @@ execute方法体现了线程池执行任务的策略：
 * 如果线程数量大于等于了corePoolSize，那么只要队列未满，就将task入队，核心线程类似于消费者，空闲的核心线程就会去队列取任务去执行。
 * 如果线程数量大于等于了corePoolSize，且队列已满。说明任务太多，核心线程消费不过来了，那么以最大线程数maximumPoolSize作为限制，再创建一个新的非核心线程去执行此时传入的task，创建的非核心线程在执行完第一次传入的task后，同核心线程一样，空闲的非核心线程类似于消费者会去队列取任务去执行。
 * 如果线程数量等于了maximumPoolSize，且队列已满。说明核心线程+非核心线程加起来都处理不过来了，那么将执行拒绝策略。
+
+## addWorker方法解析
+```java
+/**
+   尝试创建一个工作线程去处理任务
+
+ * @param firstTask  execute传入的任务，可为空
+ * @param core 是否核心线程的标识， addWorker根据此标识判断 用corePoolSize还是maximumPoolSize 来限定线程池线程数
+ */
+ private boolean addWorker(Runnable firstTask, boolean core) {
+        retry:
+        for (;;) {
+            int c = ctl.get();
+            //根据ctl，只留下ctl的高3位（eg：0b001 0000 ... 0000），这样就可以与事先定义好的SHUTDOWN（0b000 0000 ... 0000）等状态比较了
+            int rs = runStateOf(c); 
+
+            // 
+            if (rs >= SHUTDOWN &&
+                ! (rs == SHUTDOWN &&
+                   firstTask == null &&
+                   ! workQueue.isEmpty()))
+                return false;
+
+            for (;;) {
+                int wc = workerCountOf(c);
+                if (wc >= CAPACITY ||
+                    wc >= (core ? corePoolSize : maximumPoolSize))
+                    return false;
+                if (compareAndIncrementWorkerCount(c))
+                    break retry;
+                c = ctl.get();  // Re-read ctl
+                if (runStateOf(c) != rs)
+                    continue retry;
+                // else CAS failed due to workerCount change; retry inner loop
+            }
+        }
+
+        boolean workerStarted = false;
+        boolean workerAdded = false;
+        Worker w = null;
+        try {
+            w = new Worker(firstTask);
+            final Thread t = w.thread;
+            if (t != null) {
+                final ReentrantLock mainLock = this.mainLock;
+                mainLock.lock();
+                try {
+                    // Recheck while holding lock.
+                    // Back out on ThreadFactory failure or if
+                    // shut down before lock acquired.
+                    int rs = runStateOf(ctl.get());
+
+                    if (rs < SHUTDOWN ||
+                        (rs == SHUTDOWN && firstTask == null)) {
+                        if (t.isAlive()) // precheck that t is startable
+                            throw new IllegalThreadStateException();
+                        workers.add(w);
+                        int s = workers.size();
+                        if (s > largestPoolSize)
+                            largestPoolSize = s;
+                        workerAdded = true;
+                    }
+                } finally {
+                    mainLock.unlock();
+                }
+                if (workerAdded) {
+                    t.start();
+                    workerStarted = true;
+                }
+            }
+        } finally {
+            if (! workerStarted)
+                addWorkerFailed(w);
+        }
+        return workerStarted;
+    }
+
+ //将c 的低29位全部置为0，相当于只留下c的高3位
+ private static int runStateOf(int c)  { return c & ~CAPACITY; }  // c & ~ 0001 1111 ... 1111 -> c & 1110 0000 ... 0000
+```
